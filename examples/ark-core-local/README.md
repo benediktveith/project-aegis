@@ -1,16 +1,39 @@
-# Local Ark Core evaluation for SAP Aegis
+# Local Ark Core validator
 
-The validator passes the complete rendered text to a background thread. Check GuardResult.has_failures before forwarding anything. The example uses detection only and the default LOG action.
+Import `ArkCoreValidator` from the fork's installed Aegis package. Native checks need only `patronus-ark-core==0.1.21` in addition to Aegis. Install optional model dependencies and prepare weights only when enabling Wolf or Tiger. Construct the validator once at application startup. Scans run via asyncio.to_thread and share a lock per validator.
+
+```python
+import asyncio
+from aegis import Guard
+from aegis.validators.detection.ark_core import ArkCoreValidator
+
+guard = Guard("privacy").use(ArkCoreValidator(("pii", "dlp")))
+
+async def check(text: str) -> bool:
+    result = await guard.validate(text)
+    return not result.has_failures
+
+print(asyncio.run(check("Contact alice@example.org")))  # False
+```
+
+To add semantic checks, pass `checks=("pii", "dlp", "wolf", "tiger")` and `model_dir=Path("/path/to/models")`. Model files must be present at startup. The first matching check returns ARK_FLAGGED with a check name. Scan errors return ARK_UNAVAILABLE. Enforce has_failures before forwarding text. The validator uses the rendered ContentView and leaves the original content intact.
+
+From the fork root run `PYTHONPATH=src ARK_MODELS=/path/to/models python -m unittest tests/validators/detection/test_ark_core.py` with the dependencies installed. The semantic test uses real model files.
 
 Ark Core 0.1.21 scans for structured PII and DLP evidence spans. Optional Wolf Edge and Tiger Small classifiers run alongside Core on CPU using ONNX Runtime. The model path accepts one window of up to 2,048 tokens and uses a strict positive probability above 0.5. Inputs outside that window raise an error.
 
 ## Smoke test
 
-Copy this example directory to an empty working directory outside the monorepo. Use Python 3.13. The three synthetic smoke cases need no model files. Expect one email flag and two clean decisions for the Ark path.
+Start in the root of the fork on the PR branch with Python 3.13. Use a scratch directory so downloaded data stays outside the repository. The smoke run requires no model files.
 
 ```sh
+fork="$PWD"
+work=$(mktemp -d)
+cp "$fork"/examples/ark-core-local/*.py "$work/"
+cd "$work"
 uv venv --python 3.13 py
-uv pip install --python py/bin/python patronus-ark-core==0.1.21 onnxruntime==1.32.0 tokenizers==0.22.2 https://github.com/SAP/project-aegis/archive/refs/tags/v1.1.1.tar.gz
+uv pip install --python py/bin/python patronus-ark-core==0.1.21 onnxruntime==1.32.0 tokenizers==0.22.2
+uv pip install --python py/bin/python "$fork"
 py/bin/python aegis_demo.py
 ```
 
